@@ -8,24 +8,26 @@ export const registrarAnticipoSchema = z.object({
   tipo_pago: z.enum(['anticipo', 'saldo']).default('anticipo').optional(),
 });
 
-/* ─────────── Registrar reembolso (superadmin) ─────────── */
+/* ─────────── Registrar reembolso (multipart) ─────────── */
 
 export const registrarReembolsoSchema = z.object({
-  id_reserva: z.number().int().positive(),
-  monto: z.number().positive(),
+  id_reserva: z.coerce.number().int().positive(),
+  monto: z.coerce.number().positive(),
   comprobante: z.string().trim().max(255).optional(),
   observaciones: z.string().trim().max(500).optional(),
 });
 
-/* ─────────── Verificar (aprobar/rechazar) ─────────── */
+/* ─────────── Verificar (JSON) ─────────── */
 
-export const verificarPagoSchema = z.object({
-  aprobado: z.boolean(),
-  motivo: z.string().trim().max(500).optional(),
-}).refine(
-  (d) => d.aprobado || !!d.motivo,
-  { message: 'Se requiere motivo cuando se rechaza un pago', path: ['motivo'] }
-);
+export const verificarPagoSchema = z
+  .object({
+    aprobado: z.boolean(),
+    motivo: z.string().trim().max(500).optional(),
+  })
+  .refine((d) => d.aprobado || !!d.motivo, {
+    message: 'Se requiere motivo cuando se rechaza un pago',
+    path: ['motivo'],
+  });
 
 /* ─────────── Filtros ─────────── */
 

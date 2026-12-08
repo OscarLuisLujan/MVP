@@ -267,6 +267,55 @@ export const getDetalleCompleto = async (id: number): Promise<PaqueteDetalle | n
     [id]
   );
 
+    const salidasRes = await query<SalidaResumenRow>(
+    `SELECT st.id_salida,
+            st.fecha_salida::text,
+            st.fecha_retorno::text,
+            st.hora_salida::text,
+            st.hora_retorno::text,
+            st.capacidad_maxima,
+            st.precio,
+            st.estado,
+            (st.capacidad_maxima - COALESCE(
+              (SELECT SUM(r.cantidad_personas)
+              FROM reservas r
+              WHERE r.id_salida = st.id_salida
+                AND r.estado NOT IN ('cancelada','anulada','rechazada')), 0)
+            )::int AS cupos_disponibles
+    FROM salidas_turisticas st
+    WHERE st.id_paquete = $1
+      AND st.estado = 'programada'
+      AND st.fecha_salida >= CURRENT_DATE
+    ORDER BY st.fecha_salida, st.hora_salida NULLS LAST`,
+    [id]
+  );
+
+  
+  const ub = ubicRes.rows[0];
+  return {
+    ...paq,
+    empresa: empresaRes.rows[0],
+    departamento_destino: ub.dep_dest,
+    municipio_destino: ub.mun_dest,
+    departamento_origen: ub.dep_orig,
+    municipio_origen: ub.mun_orig,
+    imagenes: imagenesRes.rows,
+    actividades: actividadesRes.rows,
+    servicios: serviciosRes.rows,
+    salidas: salidasRes.rows,
+  };
+};
+
+export const getDetalleCompletoAdmin = async (
+  id: number
+): Promise<PaqueteDetalle | null> => {
+  const paq = await findById(id);
+  if (!paq) return null;
+
+  // Reutilizamos getDetalleCompleto para todo excepto las salidas
+  const base = await getDetalleCompleto(id);
+  if (!base) return null;
+
   const salidasRes = await query<SalidaResumenRow>(
     `SELECT st.id_salida,
             st.fecha_salida::text,
@@ -284,23 +333,11 @@ export const getDetalleCompleto = async (id: number): Promise<PaqueteDetalle | n
             )::int AS cupos_disponibles
      FROM salidas_turisticas st
      WHERE st.id_paquete = $1
-     ORDER BY st.fecha_salida`,
+     ORDER BY st.fecha_salida DESC, st.hora_salida NULLS LAST`,
     [id]
   );
 
-  const ub = ubicRes.rows[0];
-  return {
-    ...paq,
-    empresa: empresaRes.rows[0],
-    departamento_destino: ub.dep_dest,
-    municipio_destino: ub.mun_dest,
-    departamento_origen: ub.dep_orig,
-    municipio_origen: ub.mun_orig,
-    imagenes: imagenesRes.rows,
-    actividades: actividadesRes.rows,
-    servicios: serviciosRes.rows,
-    salidas: salidasRes.rows,
-  };
+  return { ...base, salidas: salidasRes.rows };
 };
 
 /* ─────────── Panel de empresa ─────────── */

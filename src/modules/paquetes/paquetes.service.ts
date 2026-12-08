@@ -27,7 +27,7 @@ export const listarCatalogo = (filtros: ListPaquetesQuery) => {
 };
 
 export const detallePublico = async (id: number) => {
-  const p = await repo.getDetalleCompleto(id);
+  const p = await repo.getDetalleCompleto(id);   // ← público, filtrado
   if (!p) throw new AppError('Paquete no encontrado', 404);
   if (p.estado_aprobacion !== 'aprobado' || p.estado !== 'activo') {
     throw new AppError('Paquete no disponible', 404);
@@ -41,7 +41,7 @@ export const detallePorCodigo = async (codigo: string) => {
   if (p.estado_aprobacion !== 'aprobado' || p.estado !== 'activo') {
     throw new AppError('Paquete no disponible', 404);
   }
-  return repo.getDetalleCompleto(p.id_paquete);
+  return repo.getDetalleCompleto(p.id_paquete);   // ← público, filtrado
 };
 
 /* ─────────── Panel de empresa ─────────── */
@@ -58,8 +58,11 @@ export const listarMisPaquetes = async (
   });
 };
 
-export const detallePrivado = async (id: number, actor: { id_empresa: number | null; rol: string }) => {
-  const p = await repo.getDetalleCompleto(id);
+export const detallePrivado = async (
+  id: number,
+  actor: { id_empresa: number | null; rol: string }
+) => {
+  const p = await repo.getDetalleCompletoAdmin(id);   // ← cambia
   if (!p) throw new AppError('Paquete no encontrado', 404);
   if (actor.rol !== 'superadmin' && p.id_empresa !== actor.id_empresa) {
     throw new AppError('No autorizado sobre este paquete', 403);

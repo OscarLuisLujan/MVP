@@ -119,11 +119,16 @@ export const verificar = async (id: number, data: VerificarPagoInput) => {
   if (!data.aprobado && !data.motivo) {
     throw new AppError('Se requiere un motivo cuando se rechaza un pago', 400);
   }
-
   try {
     return await repo.verificar(id, data.aprobado, data.motivo ?? null);
   } catch (err: any) {
-    throw new AppError(err.message || 'No se pudo verificar el pago', 400);
+    const msg = err?.message || 'No se pudo verificar el pago';
+    // Errores de estado → 409; resto → 400
+    const esConflictoEstado =
+      msg.includes('ya está en estado') ||
+      msg.includes('No se puede confirmar') ||
+      msg.includes('No se puede rechazar');
+    throw new AppError(msg, esConflictoEstado ? 409 : 400);
   }
 };
 
