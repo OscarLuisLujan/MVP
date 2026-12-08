@@ -1,5 +1,4 @@
 import { AppError } from '../../utils/app-error';
-import { env } from '../../config/environment';
 import * as salidasRepo from '../salidas/salidas.repository';
 import * as repo from './liquidaciones.repository';
 import type {
@@ -24,7 +23,7 @@ export const generar = async (data: GenerarLiquidacionInput) => {
     throw new AppError('No se puede liquidar una salida cancelada', 409);
   }
 
-  const porcentaje = data.porcentaje_comision ?? env.negocio.comisionPlataforma;
+  const porcentaje = 0.10;
   const fechaProgramada = calcularFechaProgramada(salida.fecha_salida);
 
   try {

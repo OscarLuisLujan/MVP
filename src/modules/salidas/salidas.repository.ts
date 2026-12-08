@@ -69,7 +69,18 @@ export const findByPaquete = async (
   idPaquete: number,
   filtros: { desde?: string; hasta?: string; estado?: string; soloDisponibles?: boolean }
 ): Promise<SalidaConDisponibilidad[]> => {
-  const cond: string[] = [`st.id_paquete = $1`];
+  const cond: string[] = [
+    `st.id_paquete = $1`,
+    `st.fecha_salida >= CURRENT_DATE`,
+    `st.estado = 'programada'`,
+    `EXISTS (
+        SELECT 1
+        FROM paquetes_turisticos pk
+        WHERE pk.id_paquete = st.id_paquete
+        AND pk.estado = 'activo'
+        AND pk.estado_aprobacion = 'aprobado'
+    )`,
+    ];
   const vals: any[] = [idPaquete];
   let i = 2;
 

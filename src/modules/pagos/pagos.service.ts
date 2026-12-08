@@ -125,9 +125,10 @@ export const verificar = async (id: number, data: VerificarPagoInput) => {
     const msg = err?.message || 'No se pudo verificar el pago';
     // Errores de estado → 409; resto → 400
     const esConflictoEstado =
-      msg.includes('ya está en estado') ||
-      msg.includes('No se puede confirmar') ||
-      msg.includes('No se puede rechazar');
+        msg.includes('ya está en estado') ||
+        msg.includes('No se puede confirmar') ||
+        msg.includes('No se puede rechazar') ||
+        msg.includes('No se puede verificar');
     throw new AppError(msg, esConflictoEstado ? 409 : 400);
   }
 };

@@ -55,7 +55,35 @@ export const listarPorPaquete = (
 
 export const obtener = async (id: number) => {
   const s = await repo.findById(id);
-  if (!s) throw new AppError('Salida no encontrada', 404);
+
+  if (!s) {
+    throw new AppError('Salida no encontrada', 404);
+  }
+
+  // Obtener la fecha actual en formato YYYY-MM-DD (hora local).
+  const hoy = new Date();
+  const fechaHoy = [
+    hoy.getFullYear(),
+    String(hoy.getMonth() + 1).padStart(2, '0'),
+    String(hoy.getDate()).padStart(2, '0'),
+  ].join('-');
+
+  // No mostrar salidas pasadas o que no estén programadas.
+  if (s.fecha_salida < fechaHoy || s.estado !== 'programada') {
+    throw new AppError('Salida no encontrada', 404);
+  }
+
+  // Comprobar que el paquete esté publicado y aprobado.
+  const paquete = await paquetesRepo.findById(s.id_paquete);
+
+  if (
+    !paquete ||
+    paquete.estado !== 'activo' ||
+    paquete.estado_aprobacion !== 'aprobado'
+  ) {
+    throw new AppError('Salida no encontrada', 404);
+  }
+
   return s;
 };
 

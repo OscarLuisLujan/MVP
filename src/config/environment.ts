@@ -41,7 +41,6 @@ export const env = {
     maxFileSizeMb: parseInt(process.env.MAX_FILE_SIZE_MB || '5', 10),
   },
   negocio: {
-    comisionPlataforma: parseFloat(process.env.COMISION_PLATAFORMA || '0.10'),
     anticipoPorcentaje: parseFloat(process.env.ANTICIPO_PORCENTAJE || '0.50'),
     penalizacionCancelacion: parseFloat(process.env.PENALIZACION_CANCELACION || '0.50'),
     diasLimiteCancelacion: parseInt(process.env.DIAS_LIMITE_CANCELACION || '7', 10),

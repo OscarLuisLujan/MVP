@@ -200,17 +200,68 @@ export const verificar = async (
   motivo: string | null
 ): Promise<{ pago: PagoRow; reserva_estado: string }> => {
   return withTransaction(async (client) => {
-    const pRes = await client.query<PagoRow>(
-      `SELECT * FROM pagos_reserva WHERE id_pago = $1 FOR UPDATE`,
+
+    // Primero obtenemos la reserva asociada al pago.
+    const pagoInicial = await client.query<{ id_reserva: number }>(
+      `SELECT id_reserva
+       FROM pagos_reserva
+       WHERE id_pago = $1`,
       [idPago]
     );
+
+    if (!pagoInicial.rows[0]) {
+      throw new Error('Pago no encontrado');
+    }
+
+    const idReserva = pagoInicial.rows[0].id_reserva;
+
+    // Bloqueamos la reserva para impedir cambios simultáneos.
+    const reservaRes = await client.query<{ estado: string }>(
+      `SELECT estado
+       FROM reservas
+       WHERE id_reserva = $1
+       FOR UPDATE`,
+      [idReserva]
+    );
+
+    const reserva = reservaRes.rows[0];
+
+    if (!reserva) {
+      throw new Error('Reserva no encontrada');
+    }
+
+    // Solo se pueden revisar pagos de reservas pendientes de revisión.
+    if (reserva.estado !== 'pendiente_revision') {
+      throw new Error(
+        `No se puede verificar el pago porque la reserva está en estado '${reserva.estado}'`
+      );
+    }
+
+    // Bloqueamos y consultamos el pago.
+    const pRes = await client.query<PagoRow>(
+      `SELECT *
+       FROM pagos_reserva
+       WHERE id_pago = $1
+       FOR UPDATE`,
+      [idPago]
+    );
+
     const pago = pRes.rows[0];
-    if (!pago) throw new Error('Pago no encontrado');
+
+    if (!pago) {
+      throw new Error('Pago no encontrado');
+    }
+
+    if (pago.id_reserva !== idReserva) {
+      throw new Error('El pago no corresponde a la reserva');
+    }
+
     if (pago.estado !== 'pendiente') {
       throw new Error(`El pago ya está en estado '${pago.estado}'`);
     }
 
     const nuevoEstadoPago = aprobado ? 'verificado' : 'rechazado';
+
     const upd = await client.query<PagoRow>(
       `UPDATE pagos_reserva
        SET estado = $1,
@@ -222,12 +273,18 @@ export const verificar = async (
     );
 
     const nuevoEstadoReserva = aprobado ? 'confirmada' : 'rechazada';
+
     await client.query(
-      `UPDATE reservas SET estado = $1 WHERE id_reserva = $2`,
-      [nuevoEstadoReserva, pago.id_reserva]
+      `UPDATE reservas
+       SET estado = $1
+       WHERE id_reserva = $2`,
+      [nuevoEstadoReserva, idReserva]
     );
 
-    return { pago: upd.rows[0], reserva_estado: nuevoEstadoReserva };
+    return {
+      pago: upd.rows[0],
+      reserva_estado: nuevoEstadoReserva,
+    };
   });
 };
 

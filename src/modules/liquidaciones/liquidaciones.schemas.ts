@@ -4,9 +4,7 @@ import { z } from 'zod';
 
 export const generarLiquidacionSchema = z.object({
   id_salida: z.number().int().positive(),
-  // porcentaje_comision opcional: si no viene, se usa el default de env
-  porcentaje_comision: z.number().min(0).max(1).optional(),
-});
+}).strict();
 
 /* ─────────── Registrar transferencia ─────────── */
 
