@@ -1,6 +1,8 @@
 import { AppError } from '../../utils/app-error';
 import { isCheckViolation, isForeignKeyViolation } from '../../utils/db-errors';
 import * as empresasRepo from '../empresas/empresas.repository';
+import * as horariosRepo from '../horarios/horarios.repository';
+
 import * as repo from './paquetes.repository';
 import type {
   CreatePaqueteInput,
@@ -123,16 +125,61 @@ export const actualizar = async (
     throw new AppError('No se puede editar un paquete archivado', 409);
   }
 
-  // Si el paquete estaba aprobado, cualquier edición lo regresa a pendiente.
-  const actualizado = await repo.update(id, data);
+  /**
+   * Validación crítica: si el payload de actividades elimina alguna
+   * actividad que tiene horarios en salidas futuras, bloqueamos la edición.
+   * Evita perder itinerarios ya organizados.
+   */
+  if (data.actividades !== undefined) {
+    const detalleActual = await repo.getDetalleCompleto(id);
+    if (!detalleActual) throw new AppError('Paquete no encontrado', 404);
 
-  if (paquete.estado_aprobacion === 'aprobado') {
-    await repo.enviarAprobacion(id);
+    const idsActuales = new Set(detalleActual.actividades.map((a) => a.id_actividad));
+    const idsNuevos = new Set(data.actividades.map((a) => a.id_actividad));
+    const idsEliminados = [...idsActuales].filter((x) => !idsNuevos.has(x));
+
+    if (idsEliminados.length > 0) {
+      // Buscar cuáles de esos eliminados tienen horarios futuros
+      const conHorarios = await horariosRepo.findActividadesConHorariosFuturos(id);
+      const conflictos = conHorarios.filter((h) => idsEliminados.includes(h.id_actividad));
+
+      if (conflictos.length > 0) {
+        const detalleMsg = conflictos
+          .map((c) => `"${c.nombre}" (${c.horarios} horario${c.horarios > 1 ? 's' : ''})`)
+          .join(', ');
+        throw new AppError(
+          `No se pueden eliminar actividades con horarios programados en salidas futuras: ${detalleMsg}. ` +
+          `Primero elimine o reprograme esos horarios desde el módulo de Salidas.`,
+          409
+        );
+      }
+    }
   }
 
-  return repo.getDetalleCompleto(id);
-};
+  try {
+    // Si el paquete estaba aprobado, cualquier edición lo regresa a pendiente.
+    const actualizado = await repo.update(id, data);
 
+    if (paquete.estado_aprobacion === 'aprobado') {
+      await repo.enviarAprobacion(id);
+    }
+
+    return repo.getDetalleCompleto(id);
+  } catch (err) {
+    if (isForeignKeyViolation(err)) {
+      // Protección extra: si la DB impidió el borrado por RESTRICT
+      throw new AppError(
+        'No se puede eliminar una actividad con horarios asociados. ' +
+        'Elimine primero los horarios desde el módulo de Salidas.',
+        409
+      );
+    }
+    if (isCheckViolation(err)) {
+      throw new AppError('Datos del paquete no cumplen las restricciones', 400);
+    }
+    throw err;
+  }
+};
 /* ─────────── Enviar a aprobación ─────────── */
 
 export const enviarAprobacion = async (
@@ -194,4 +241,16 @@ export const archivar = async (
     throw new AppError('El paquete ya está archivado', 409);
   }
   return repo.archivar(id);
+};
+
+export const listarActividadesConHorarios = async (
+  idPaquete: number,
+  actor: { id_empresa: number | null; rol: string }
+) => {
+  const paquete = await repo.findById(idPaquete);
+  if (!paquete) throw new AppError('Paquete no encontrado', 404);
+  if (actor.rol !== 'superadmin' && paquete.id_empresa !== actor.id_empresa) {
+    throw new AppError('No autorizado sobre este paquete', 403);
+  }
+  return horariosRepo.findActividadesConHorariosFuturos(idPaquete);
 };

@@ -9,6 +9,7 @@ export interface PagoRow {
   monto: number;
   comprobante: string | null;
   estado: string;
+  motivo_rechazo: string | null;
   fecha_pago: Date;
   fecha_revision: Date | null;
 }
@@ -64,6 +65,20 @@ export const findByReserva = async (idReserva: number): Promise<PagoRow[]> => {
   return rows;
 };
 
+/** Último anticipo rechazado de una reserva (para mostrar el motivo al viajero). */
+export const findUltimoRechazadoDeReserva = async (
+  idReserva: number
+): Promise<PagoRow | null> => {
+  const { rows } = await query<PagoRow>(
+    `SELECT * FROM pagos_reserva
+     WHERE id_reserva = $1 AND tipo_pago = 'anticipo' AND estado = 'rechazado'
+     ORDER BY fecha_revision DESC NULLS LAST, id_pago DESC
+     LIMIT 1`,
+    [idReserva]
+  );
+  return rows[0] || null;
+};
+
 export const findDetalle = async (id: number): Promise<PagoDetalle | null> => {
   const { rows } = await query<PagoDetalle>(
     `${BASE_SELECT} WHERE p.id_pago = $1`,
@@ -110,7 +125,8 @@ export const sumAnticiposVerificados = async (idReserva: number): Promise<number
   return Number(rows[0].total ?? 0);
 };
 
-export const existeAnticipoPendiente = async (idReserva: number): Promise<boolean> => {
+/** Solo bloquea si hay un anticipo pendiente o ya verificado (rechazado NO bloquea). */
+export const existeAnticipoActivo = async (idReserva: number): Promise<boolean> => {
   const { rows } = await query<{ total: number }>(
     `SELECT COUNT(*)::int AS total
      FROM pagos_reserva
@@ -120,11 +136,16 @@ export const existeAnticipoPendiente = async (idReserva: number): Promise<boolea
   return rows[0].total > 0;
 };
 
-/* ─────────── Registrar anticipo (transaccional) ─────────── */
+/* ─────────── Registrar anticipo (con soporte para reenvío) ─────────── */
 
 /**
- * Inserta el pago y pasa la reserva a `pendiente_revision`.
- * El llamador valida monto y propiedad en el servicio.
+ * Inserta el anticipo y ajusta el estado de la reserva:
+ * - pendiente_pago     → pendiente_revision  (flujo normal)
+ * - pendiente_revision → pendiente_revision  (reenvío tras rechazo? no; ver service)
+ * - rechazada          → pendiente_revision  (reenvío del comprobante)
+ * - otros              → rechazado por el service
+ *
+ * Lanza error si el estado no está permitido.
  */
 export const registrarAnticipo = async (data: {
   id_reserva: number;
@@ -132,7 +153,7 @@ export const registrarAnticipo = async (data: {
   comprobante: string;
 }): Promise<PagoRow> => {
   return withTransaction(async (client) => {
-    // Bloquea la reserva para evitar dobles registros
+    // Bloquea la reserva
     const res = await client.query<{ id_reserva: number; estado: string }>(
       `SELECT id_reserva, estado FROM reservas WHERE id_reserva = $1 FOR UPDATE`,
       [data.id_reserva]
@@ -140,10 +161,14 @@ export const registrarAnticipo = async (data: {
     const reserva = res.rows[0];
     if (!reserva) throw new Error('Reserva no encontrada');
 
-    if (!['pendiente_pago', 'pendiente_revision'].includes(reserva.estado)) {
-      throw new Error(`La reserva está en estado '${reserva.estado}' y no admite anticipos`);
+    const estadosPermitidos = ['pendiente_pago', 'pendiente_revision', 'rechazada'];
+    if (!estadosPermitidos.includes(reserva.estado)) {
+      throw new Error(
+        `La reserva está en estado '${reserva.estado}' y no admite anticipos`
+      );
     }
 
+    // Inserta el nuevo intento de anticipo (nunca se sobrescribe el anterior)
     const ins = await client.query<PagoRow>(
       `INSERT INTO pagos_reserva
         (id_reserva, tipo_pago, monto, comprobante, estado)
@@ -152,6 +177,7 @@ export const registrarAnticipo = async (data: {
       [data.id_reserva, data.monto, data.comprobante]
     );
 
+    // La reserva vuelve a pendiente_revision en cualquier caso
     await client.query(
       `UPDATE reservas SET estado = 'pendiente_revision' WHERE id_reserva = $1`,
       [data.id_reserva]
@@ -164,13 +190,14 @@ export const registrarAnticipo = async (data: {
 /* ─────────── Verificar pago (transaccional) ─────────── */
 
 /**
- * Marca el pago como verificado/rechazado y ajusta el estado de la reserva:
- * - aprobado=true  → reserva `confirmada`
- * - aprobado=false → reserva `rechazada`
+ * Marca el pago como verificado/rechazado y ajusta el estado de la reserva.
+ * - aprobado=true  → pago verificado, reserva confirmada
+ * - aprobado=false → pago rechazado (con motivo), reserva rechazada
  */
 export const verificar = async (
   idPago: number,
-  aprobado: boolean
+  aprobado: boolean,
+  motivo: string | null
 ): Promise<{ pago: PagoRow; reserva_estado: string }> => {
   return withTransaction(async (client) => {
     const pRes = await client.query<PagoRow>(
@@ -186,10 +213,12 @@ export const verificar = async (
     const nuevoEstadoPago = aprobado ? 'verificado' : 'rechazado';
     const upd = await client.query<PagoRow>(
       `UPDATE pagos_reserva
-       SET estado = $1, fecha_revision = NOW()
-       WHERE id_pago = $2
+       SET estado = $1,
+           fecha_revision = NOW(),
+           motivo_rechazo = $2
+       WHERE id_pago = $3
        RETURNING *`,
-      [nuevoEstadoPago, idPago]
+      [nuevoEstadoPago, aprobado ? null : motivo, idPago]
     );
 
     const nuevoEstadoReserva = aprobado ? 'confirmada' : 'rechazada';
@@ -202,14 +231,8 @@ export const verificar = async (
   });
 };
 
-/* ─────────── Registrar reembolso (cancelación con penalización) ─────────── */
+/* ─────────── Registrar reembolso ─────────── */
 
-/**
- * Inserta un pago tipo "reembolso" con monto negativo NO aplica:
- * aquí registramos el reembolso como un pago con `tipo_pago='reembolso'`
- * y monto positivo (es lo que se devuelve al viajero).
- * El estado queda 'verificado' porque lo autoriza el superadmin.
- */
 export const registrarReembolso = async (data: {
   id_reserva: number;
   monto: number;

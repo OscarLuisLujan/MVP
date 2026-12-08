@@ -405,6 +405,7 @@ export const update = async (
   data: UpdatePaqueteInput
 ): Promise<PaqueteRow | null> => {
   return withTransaction(async (client) => {
+    /* 1) Campos escalares */
     const campos: string[] = [];
     const vals: any[] = [];
     let i = 1;
@@ -427,25 +428,93 @@ export const update = async (
       );
     }
 
-    // Si vuelven a enviarse, se reemplazan completamente
+    /* 2) Actividades: reconciliación por id_actividad */
     if (data.actividades !== undefined) {
-      await client.query(`DELETE FROM paquete_actividades WHERE id_paquete = $1`, [id]);
-      for (const a of data.actividades) {
+      // 2a) Actividades actualmente asociadas
+      const actualesRes = await client.query<{
+        id_paquete_actividad: number;
+        id_actividad: number;
+      }>(
+        `SELECT id_paquete_actividad, id_actividad
+         FROM paquete_actividades
+         WHERE id_paquete = $1`,
+        [id]
+      );
+      const actuales = actualesRes.rows;
+      const mapActual = new Map(actuales.map((a) => [a.id_actividad, a]));
+
+      const idsNuevos = new Set(data.actividades.map((a) => a.id_actividad));
+
+      // 2b) Eliminar las que ya no están en el payload
+      const aEliminar = actuales.filter((a) => !idsNuevos.has(a.id_actividad));
+      for (const a of aEliminar) {
         await client.query(
-          `INSERT INTO paquete_actividades (id_paquete, id_actividad, descripcion, orden)
-           VALUES ($1,$2,$3,$4)`,
-          [id, a.id_actividad, a.descripcion ?? null, a.orden ?? 1]
+          `DELETE FROM paquete_actividades WHERE id_paquete_actividad = $1`,
+          [a.id_paquete_actividad]
         );
       }
+
+      // 2c) Actualizar o insertar
+      for (const nueva of data.actividades) {
+        const existente = mapActual.get(nueva.id_actividad);
+        if (existente) {
+          // Conserva id_paquete_actividad → conserva horarios
+          await client.query(
+            `UPDATE paquete_actividades
+             SET descripcion = $1, orden = $2
+             WHERE id_paquete_actividad = $3`,
+            [nueva.descripcion ?? null, nueva.orden ?? 1, existente.id_paquete_actividad]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO paquete_actividades (id_paquete, id_actividad, descripcion, orden)
+             VALUES ($1,$2,$3,$4)`,
+            [id, nueva.id_actividad, nueva.descripcion ?? null, nueva.orden ?? 1]
+          );
+        }
+      }
     }
+
+    /* 3) Servicios: reconciliación por id_servicio */
     if (data.servicios !== undefined) {
-      await client.query(`DELETE FROM paquete_servicios WHERE id_paquete = $1`, [id]);
-      for (const s of data.servicios) {
+      const actualesRes = await client.query<{
+        id_paquete_servicio: number;
+        id_servicio: number;
+      }>(
+        `SELECT id_paquete_servicio, id_servicio
+         FROM paquete_servicios
+         WHERE id_paquete = $1`,
+        [id]
+      );
+      const actuales = actualesRes.rows;
+      const mapActual = new Map(actuales.map((s) => [s.id_servicio, s]));
+
+      const idsNuevos = new Set(data.servicios.map((s) => s.id_servicio));
+
+      const aEliminar = actuales.filter((s) => !idsNuevos.has(s.id_servicio));
+      for (const s of aEliminar) {
         await client.query(
-          `INSERT INTO paquete_servicios (id_paquete, id_servicio, incluido, detalle)
-           VALUES ($1,$2,$3,$4)`,
-          [id, s.id_servicio, s.incluido, s.detalle ?? null]
+          `DELETE FROM paquete_servicios WHERE id_paquete_servicio = $1`,
+          [s.id_paquete_servicio]
         );
+      }
+
+      for (const nuevo of data.servicios) {
+        const existente = mapActual.get(nuevo.id_servicio);
+        if (existente) {
+          await client.query(
+            `UPDATE paquete_servicios
+             SET incluido = $1, detalle = $2
+             WHERE id_paquete_servicio = $3`,
+            [nuevo.incluido, nuevo.detalle ?? null, existente.id_paquete_servicio]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO paquete_servicios (id_paquete, id_servicio, incluido, detalle)
+             VALUES ($1,$2,$3,$4)`,
+            [id, nuevo.id_servicio, nuevo.incluido, nuevo.detalle ?? null]
+          );
+        }
       }
     }
 
@@ -456,7 +525,6 @@ export const update = async (
     return final.rows[0] || null;
   });
 };
-
 /* ─────────── Aprobación ─────────── */
 
 export const enviarAprobacion = async (id: number): Promise<PaqueteRow | null> => {

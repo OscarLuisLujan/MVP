@@ -7,7 +7,7 @@ import { uploadComprobante, runMulter } from '../../middlewares/upload.middlewar
 const router = Router();
 router.use(authenticate);
 
-/* ─────────── Viajero: registrar anticipo ─────────── */
+/* ─────────── Viajero: registrar/re-enviar anticipo ─────────── */
 router.post(
   '/',
   runMulter(uploadComprobante.single('comprobante')),
@@ -16,19 +16,12 @@ router.post(
 
 /* ─────────── Consultas ─────────── */
 router.get('/reserva/:idReserva', ctrl.listarPorReserva);
-router.get(
-  '/admin/todos',
-  requireRole('superadmin'),
-  ctrl.listarTodos
-);
+router.get('/reserva/:idReserva/ultimo-rechazo', ctrl.ultimoRechazo);
+router.get('/admin/todos', requireRole('superadmin'), ctrl.listarTodos);
 router.get('/:id', ctrl.detalle);
 
-/* ─────────── Superadmin: verificar y reembolsar ─────────── */
-router.patch(
-  '/:id/verificar',
-  requireRole('superadmin'),
-  ctrl.verificar
-);
+/* ─────────── Superadmin ─────────── */
+router.patch('/:id/verificar', requireRole('superadmin'), ctrl.verificar);
 router.post(
   '/reembolso',
   requireRole('superadmin'),

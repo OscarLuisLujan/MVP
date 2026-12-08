@@ -47,7 +47,12 @@ router.patch(
   requireRole('empresa', 'superadmin'),
   ctrl.archivar
 );
-
+router.get(
+  '/:id/actividades-con-horarios',
+  authenticate,
+  requireRole('empresa', 'superadmin'),
+  ctrl.actividadesConHorarios
+);
 /* ═══════════════ SUPERADMIN ═══════════════ */
 router.get(
   '/admin/pendientes',

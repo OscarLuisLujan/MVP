@@ -133,3 +133,53 @@ export const remove = async (id: number): Promise<boolean> => {
   );
   return (rowCount ?? 0) > 0;
 };
+
+/**
+ * Cuenta los horarios de una actividad que pertenecen a salidas futuras
+ * (fecha_salida >= hoy) o en curso. Se usa para bloquear la eliminación
+ * de una actividad de paquete cuando ya tiene itinerario programado.
+ */
+export const countHorariosEnSalidasFuturas = async (
+  idPaqueteActividad: number
+): Promise<number> => {
+  const { rows } = await query<{ total: number }>(
+    `SELECT COUNT(*)::int AS total
+     FROM horarios_actividades h
+     JOIN salidas_turisticas st ON st.id_salida = h.id_salida
+     WHERE h.id_paquete_actividad = $1
+       AND st.fecha_salida >= CURRENT_DATE`,
+    [idPaqueteActividad]
+  );
+  return rows[0].total;
+};
+
+/**
+ * Devuelve las actividades del paquete que tienen al menos un horario
+ * en salidas futuras, junto con el conteo. Se usa para mensajes de error
+ * detallados al usuario.
+ */
+export const findActividadesConHorariosFuturos = async (
+  idPaquete: number
+): Promise<Array<{ id_paquete_actividad: number; id_actividad: number; nombre: string; horarios: number }>> => {
+  const { rows } = await query<{
+    id_paquete_actividad: number;
+    id_actividad: number;
+    nombre: string;
+    horarios: number;
+  }>(
+    `SELECT pa.id_paquete_actividad,
+            pa.id_actividad,
+            a.nombre,
+            COUNT(h.id_horario)::int AS horarios
+     FROM paquete_actividades pa
+     JOIN actividades a          ON a.id_actividad = pa.id_actividad
+     JOIN horarios_actividades h ON h.id_paquete_actividad = pa.id_paquete_actividad
+     JOIN salidas_turisticas st  ON st.id_salida = h.id_salida
+     WHERE pa.id_paquete = $1
+       AND st.fecha_salida >= CURRENT_DATE
+     GROUP BY pa.id_paquete_actividad, pa.id_actividad, a.nombre
+     ORDER BY a.nombre`,
+    [idPaquete]
+  );
+  return rows;
+};

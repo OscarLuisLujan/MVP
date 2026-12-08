@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import * as service from './paquetes.service';
+import * as horariosRepo from '../horarios/horarios.repository';
 import {
   createPaqueteSchema,
   updatePaqueteSchema,
@@ -8,7 +9,10 @@ import {
   listMisPaquetesQuerySchema,
 } from './paquetes.schemas';
 
+
 /* ─────────── Catálogo público ─────────── */
+
+
 
 export const listar = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -102,5 +106,18 @@ export const pendientes = async (_req: Request, res: Response, next: NextFunctio
 export const archivar = async (req: Request, res: Response, next: NextFunction) => {
   try {
     res.json(await service.archivar(Number(req.params.id), req.user!));
+  } catch (e) { next(e); }
+};
+
+
+export const actividadesConHorarios = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    res.json(
+      await service.listarActividadesConHorarios(Number(req.params.id), req.user!)
+    );
   } catch (e) { next(e); }
 };

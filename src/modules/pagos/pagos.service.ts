@@ -9,7 +9,7 @@ import type {
   ListPagosQuery,
 } from './pagos.schemas';
 
-/* ─────────── Registrar anticipo ─────────── */
+/* ─────────── Registrar anticipo (normal o reenvío tras rechazo) ─────────── */
 
 export const registrarAnticipo = async (
   data: RegistrarAnticipoInput,
@@ -22,7 +22,9 @@ export const registrarAnticipo = async (
   if (actor.rol !== 'superadmin' && reserva.id_usuario !== actor.id_usuario) {
     throw new AppError('No autorizado sobre esta reserva', 403);
   }
-  if (!['pendiente_pago', 'pendiente_revision'].includes(reserva.estado)) {
+
+  const estadosPermitidos = ['pendiente_pago', 'pendiente_revision', 'rechazada'];
+  if (!estadosPermitidos.includes(reserva.estado)) {
     throw new AppError(
       `No se puede registrar un anticipo en estado '${reserva.estado}'`,
       409
@@ -38,7 +40,9 @@ export const registrarAnticipo = async (
     );
   }
 
-  if (await repo.existeAnticipoPendiente(data.id_reserva)) {
+  // Solo bloquea si hay un anticipo activo (pendiente o verificado).
+  // Los rechazados NO bloquean: son justamente los que se están corrigiendo.
+  if (await repo.existeAnticipoActivo(data.id_reserva)) {
     throw new AppError('Ya existe un anticipo registrado para esta reserva', 409);
   }
 
@@ -62,7 +66,6 @@ export const listarPorReserva = async (
   const reserva = await reservasRepo.findById(idReserva);
   if (!reserva) throw new AppError('Reserva no encontrada', 404);
 
-  // Validar acceso: dueño, empresa dueña o superadmin
   const detalle = await reservasRepo.getDetalle(idReserva);
   if (!detalle) throw new AppError('Reserva no encontrada', 404);
 
@@ -92,6 +95,24 @@ export const obtenerDetalle = async (id: number) => {
   return d;
 };
 
+/**
+ * Devuelve el último pago rechazado de una reserva (con su motivo),
+ * para que el viajero sepa qué corregir antes de reenviar.
+ */
+export const obtenerUltimoRechazo = async (
+  idReserva: number,
+  actor: { id_usuario: number; rol: string }
+) => {
+  const reserva = await reservasRepo.findById(idReserva);
+  if (!reserva) throw new AppError('Reserva no encontrada', 404);
+  if (actor.rol !== 'superadmin' && reserva.id_usuario !== actor.id_usuario) {
+    throw new AppError('No autorizado sobre esta reserva', 403);
+  }
+  const rechazo = await repo.findUltimoRechazadoDeReserva(idReserva);
+  if (!rechazo) throw new AppError('No hay rechazos registrados para esta reserva', 404);
+  return rechazo;
+};
+
 /* ─────────── Verificar (superadmin) ─────────── */
 
 export const verificar = async (id: number, data: VerificarPagoInput) => {
@@ -100,7 +121,7 @@ export const verificar = async (id: number, data: VerificarPagoInput) => {
   }
 
   try {
-    return await repo.verificar(id, data.aprobado);
+    return await repo.verificar(id, data.aprobado, data.motivo ?? null);
   } catch (err: any) {
     throw new AppError(err.message || 'No se pudo verificar el pago', 400);
   }
@@ -108,9 +129,7 @@ export const verificar = async (id: number, data: VerificarPagoInput) => {
 
 /* ─────────── Reembolso (superadmin) ─────────── */
 
-export const registrarReembolso = async (
-  data: RegistrarReembolsoInput
-) => {
+export const registrarReembolso = async (data: RegistrarReembolsoInput) => {
   const reserva = await reservasRepo.findById(data.id_reserva);
   if (!reserva) throw new AppError('Reserva no encontrada', 404);
   if (reserva.estado !== 'cancelada') {
@@ -120,13 +139,11 @@ export const registrarReembolso = async (
     );
   }
 
-  // Verificar que exista un anticipo verificado del cual devolver
   const anticipoVerificado = await repo.sumAnticiposVerificados(data.id_reserva);
   if (anticipoVerificado <= 0) {
     throw new AppError('No existe anticipo verificado para esta reserva', 409);
   }
 
-  // Reembolso esperado = (1 - penalización) * anticipo
   const reembolsoEsperado = +(
     anticipoVerificado * (1 - env.negocio.penalizacionCancelacion)
   ).toFixed(2);

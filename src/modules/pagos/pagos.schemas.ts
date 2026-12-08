@@ -22,7 +22,10 @@ export const registrarReembolsoSchema = z.object({
 export const verificarPagoSchema = z.object({
   aprobado: z.boolean(),
   motivo: z.string().trim().max(500).optional(),
-});
+}).refine(
+  (d) => d.aprobado || !!d.motivo,
+  { message: 'Se requiere motivo cuando se rechaza un pago', path: ['motivo'] }
+);
 
 /* ─────────── Filtros ─────────── */
 
@@ -32,8 +35,6 @@ export const listPagosQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
-
-/* ─────────── Tipos inferidos ─────────── */
 
 export type RegistrarAnticipoInput  = z.infer<typeof registrarAnticipoSchema>;
 export type RegistrarReembolsoInput = z.infer<typeof registrarReembolsoSchema>;
