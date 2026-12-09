@@ -221,28 +221,27 @@ export const getDetalleCompleto = async (id: number): Promise<PaqueteDetalle | n
   );
 
   const ubicRes = await query<{
-    dep_dest: string;
-    mun_dest: string | null;
-    dep_orig: string;
-    mun_orig: string | null;
-  }>(
-    `SELECT dd.nombre AS dep_dest,
-            md.nombre AS mun_dest,
-            do.nombre AS dep_orig,
-            mo.nombre AS mun_orig
-     FROM departamentos dd
-     LEFT JOIN municipios md ON md.id_municipio = $1
-     JOIN departamentos do ON do.id_departamento = $2
-     LEFT JOIN municipios mo ON mo.id_municipio = $3
-     WHERE dd.id_departamento = $4`,
-    [
-      paq.id_municipio_destino,
-      paq.id_departamento_origen,
-      paq.id_municipio_origen,
-      paq.id_departamento_destino,
-    ]
-  );
-
+  dep_dest: string;
+  mun_dest: string | null;
+  dep_orig: string;
+  mun_orig: string | null;
+}>(
+  `SELECT dd.nombre AS dep_dest,
+          md.nombre AS mun_dest,
+          d_orig.nombre AS dep_orig,
+          mo.nombre AS mun_orig
+   FROM departamentos dd
+   LEFT JOIN municipios md ON md.id_municipio = $1
+   JOIN departamentos d_orig ON d_orig.id_departamento = $2
+   LEFT JOIN municipios mo ON mo.id_municipio = $3
+   WHERE dd.id_departamento = $4`,
+  [
+    paq.id_municipio_destino,
+    paq.id_departamento_origen,
+    paq.id_municipio_origen,
+    paq.id_departamento_destino,
+  ]
+);
   const imagenesRes = await query<ImagenRow>(
     `SELECT * FROM imagenes_paquetes WHERE id_paquete = $1
      ORDER BY es_portada DESC, id_imagen`,

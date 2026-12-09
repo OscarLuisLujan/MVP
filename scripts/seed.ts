@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import bcrypt from 'bcrypt';
 import dotenv from 'dotenv';
+import { seedEmpresaDemo } from './seed-demo';
 import { Pool } from 'pg';
 
 dotenv.config();
@@ -94,55 +95,61 @@ const garantizarSuperadmin = async (reset: boolean): Promise<void> => {
   }
 };
 
-/** 3) Catálogos mínimos para pruebas (idempotentes). */
 const sembrarCatalogos = async (): Promise<void> => {
-  // Actividades base
-  const actividades = [
+  // ── Actividades base ─────────────────────────────────────
+  const actividades: Array<[string, string]> = [
     ['Caminata guiada', 'Recorrido a pie por senderos locales'],
     ['Visita a mirador', 'Parada panorámica con guía'],
     ['Paseo en bote', 'Navegación breve por lago o río'],
+    ['Avistamiento de aves', 'Observación de aves nativas'],
+    ['Visita cultural', 'Recorrido por sitios históricos o comunidades'],
   ];
   for (const [nombre, descripcion] of actividades) {
     await pool.query(
       `INSERT INTO actividades (nombre, descripcion)
-       SELECT $1, $2
+       SELECT $1::varchar(150), $2::text
        WHERE NOT EXISTS (
-         SELECT 1 FROM actividades WHERE LOWER(nombre) = LOWER($1)
+         SELECT 1 FROM actividades WHERE LOWER(nombre) = LOWER($1::varchar(150))
        )`,
       [nombre, descripcion]
     );
   }
 
-  // Servicios base
-  const servicios = [
+  // ── Servicios base ───────────────────────────────────────
+  const servicios: Array<[string, string]> = [
     ['Transporte', 'Traslado ida y vuelta desde punto de encuentro'],
     ['Almuerzo', 'Almuerzo típico incluido'],
     ['Guía local', 'Guía certificado durante todo el recorrido'],
     ['Seguro de viaje', 'Cobertura básica de accidentes'],
     ['Entradas', 'Pago de entradas a atractivos'],
+    ['Hospedaje', 'Alojamiento según itinerario'],
+    ['Desayuno', 'Desayuno incluido'],
+    ['Refrigerio', 'Snack durante el recorrido'],
   ];
   for (const [nombre, descripcion] of servicios) {
     await pool.query(
       `INSERT INTO servicios (nombre, descripcion)
-       SELECT $1, $2
+       SELECT $1::varchar(150), $2::text
        WHERE NOT EXISTS (
-         SELECT 1 FROM servicios WHERE LOWER(nombre) = LOWER($1)
+         SELECT 1 FROM servicios WHERE LOWER(nombre) = LOWER($1::varchar(150))
        )`,
       [nombre, descripcion]
     );
   }
 
-  // Contacto de soporte inicial
-  const soporte = [
+  // ── Contactos de soporte ─────────────────────────────────
+  const soporte: Array<[string, string, string]> = [
     ['correo', 'soporte@conectacomunidad.bo', 'Atención general'],
     ['telefono', '+591 70000000', 'Lunes a viernes 09:00-18:00'],
+    ['whatsapp', '+591 70000000', 'Consultas rápidas'],
   ];
   for (const [tipo, valor, descripcion] of soporte) {
     await pool.query(
       `INSERT INTO contactos_soporte (tipo, valor, descripcion, activo)
-       SELECT $1, $2, $3, TRUE
+       SELECT $1::varchar(50), $2::varchar(255), $3::text, TRUE
        WHERE NOT EXISTS (
-         SELECT 1 FROM contactos_soporte WHERE tipo = $1 AND LOWER(valor) = LOWER($2)
+         SELECT 1 FROM contactos_soporte
+         WHERE tipo = $1::varchar(50) AND LOWER(valor) = LOWER($2::varchar(255))
        )`,
       [tipo, valor, descripcion]
     );
@@ -173,6 +180,8 @@ const run = async (): Promise<void> => {
     console.log('✅ Seed completado');
     console.log(`   Login superadmin: ${ADMIN_EMAIL} / ${ADMIN_PASSWORD}`);
     console.log('═══════════════════════════════════════════════');
+    console.log('🏢 Sembrando empresa demo...');
+  await seedEmpresaDemo(pool);
   } catch (err) {
     console.error('');
     console.error('❌ Falló el seed:', err);
@@ -180,6 +189,7 @@ const run = async (): Promise<void> => {
   } finally {
     await pool.end();
   }
+
 };
 
 run();
